@@ -1,5 +1,6 @@
+/* eslint-disable react-refresh/only-export-components */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { useEffect } from "react";
 import Modal from "../../reusable/Modal/Modal";
 import Loader from "../../shared/Loader/Loader";
@@ -15,15 +16,26 @@ import {
   useUpdateProductMutation,
 } from "../../../redux/Features/Product/productApi";
 
+ export const INTENTS = [
+    { label: "Career Growth", value: "Career Growth" },
+    { label: "Love & Relationship", value: "Love & Relationship" },
+    { label: "Marriage", value: "Marriage" },
+    { label: "Wealth & Finance", value: "Wealth & Finance" },
+    { label: "Health & Wellness", value: "Health & Wellness" },
+    { label: "Education", value: "Education" },
+  ];
+
 type TFormData = {
   name: string;
   category: string;
+  intent: string;
   description: string;
   basePrice: string;
   discountedPrice?: string;
   whyThisWork: string;
   targetAudience: string;
   howToUse: string;
+  quantity: string;
   files?: any;
 };
 
@@ -51,6 +63,7 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -62,6 +75,7 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
     if (modalType === "edit" && singleProductData && productId) {
       setValue("name", singleProductData?.name || "");
       setValue("category", singleProductData?.category || "");
+      setValue("intent", singleProductData?.intent || "");
       setValue("description", singleProductData?.description || "");
       setValue("basePrice", singleProductData?.basePrice?.toString() || "");
       setValue(
@@ -71,6 +85,7 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
       setValue("whyThisWork", singleProductData?.whyThisWork || "");
       setValue("targetAudience", singleProductData?.targetAudience || "");
       setValue("howToUse", singleProductData?.howToUse || "");
+      setValue("quantity", singleProductData?.quantity?.toString() || "");
     } else {
       reset();
     }
@@ -83,6 +98,7 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
       // Basic Info
       formData.append("name", data.name);
       formData.append("category", data.category);
+    formData.append("intent", data.intent);
       formData.append("description", data.description);
 
       // Pricing
@@ -95,6 +111,7 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
       formData.append("whyThisWork", data.whyThisWork);
       formData.append("targetAudience", data.targetAudience);
       formData.append("howToUse", data.howToUse);
+      formData.append("quantity", data.quantity.toString());
 
       // Multiple Images - Append all files
       if (data.files && data.files.length > 0) {
@@ -126,11 +143,14 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
     value: category.category || category.name || category,
   }));
 
+ 
+
   return (
     <Modal
       isModalOpen={isAddOrEditProductModalOpen}
       setIsModalOpen={setIsAddOrEditProductModalOpen}
       heading={`${modalType === "add" ? "Add" : "Update"} Product`}
+      width="w-[90%] sm:w-[60%] lg:w-[50%] xl:w-[50%]"
     >
       <div className="relative">
         {isSingleProductLoading && (
@@ -160,6 +180,16 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
               error={errors.category}
               {...register("category", {
                 required: "Category is required",
+              })}
+            />
+
+            {/* Intent */}
+            <SelectDropdown
+              label="Intent"
+              options={INTENTS}
+              error={errors.intent}
+              {...register("intent", {
+                required: "Intent is required",
               })}
             />
 
@@ -242,17 +272,26 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
               })}
             />
 
+            {/* Available Stock */}
+            <TextInput
+              label="Available Stock"
+              placeholder="Enter available stock"
+              type="number"
+              error={errors.quantity}
+              {...register("quantity", {
+                required: "Available stock is required",
+                min: {
+                  value: 0,
+                  message: "Available stock must be a positive number",
+                },
+              })}
+            />
+
             {/* Product Images */}
-            <FileUploadInput
-              label="Product Images"
-              placeholder="Upload product images"
-              helpText="You can upload multiple images (Max 5MB each). Recommended: At least one image."
-              accept="image/*"
-              multiple
-              maxFiles={5}
-              maxSize={5}
-              error={errors.files}
-              {...register("files", {
+            <Controller
+              name="files"
+              control={control}
+              rules={{
                 required:
                   modalType === "add"
                     ? "At least one product image is required"
@@ -281,7 +320,22 @@ const AddOrEditProduct: React.FC<TAddOrEditProductProps> = ({
                     return true;
                   },
                 },
-              })}
+              }}
+              render={({ field }) => (
+                <FileUploadInput
+                  label="Product Images"
+                  placeholder="Upload product images"
+                  helpText="You can upload multiple images (Max 5MB each). Recommended: At least one image."
+                  accept="image/*"
+                  multiple
+                  maxFiles={5}
+                  maxSize={5}
+                  error={errors.files}
+                  name={field.name}
+                  ref={field.ref}
+                  onChange={field.onChange}
+                />
+              )}
             />
           </div>
 

@@ -1,25 +1,33 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useForm } from "react-hook-form";
-import { useEffect } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { useEffect, useState } from "react";
 import Modal from "../../reusable/Modal/Modal";
 import Loader from "../../shared/Loader/Loader";
 import TextInput from "../../reusable/TextInput/TextInput";
 import SelectDropdown from "../../reusable/SelectDropdown/SelectDropdown";
 import Textarea from "../../reusable/TextArea/TextArea";
 import FileUploadInput from "../../reusable/FileUploadInput/FileUploadInput";
+import RichTextEditor from "../../reusable/RichTextEditor/RichTextEditor";
 import Button from "../../reusable/Button/Button";
 import toast from "react-hot-toast";
-import { useAddPujaMutation, useGetSinglePujaByIdQuery, useUpdatePujaMutation } from "../../../redux/Features/Puja/pujaApi";
+import {
+  useAddPujaMutation,
+  useGetSinglePujaByIdQuery,
+  useUpdatePujaMutation,
+} from "../../../redux/Features/Puja/pujaApi";
+import { INTENTS } from "../../ProductsPage/AddOrEditProduct/AddOrEditProduct";
 
 type TFormData = {
   name: string;
   category: string;
+  intent: string;
   description: string;
   basePrice: string;
   discountedPrice?: string;
   targetAudience: string;
   howThisPujaPerformed: string;
-  files?: any;
+  files: File[];
 };
 
 type TAddOrEditPujaProps = {
@@ -39,72 +47,111 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
   pujaId,
   categories,
 }) => {
-  const { data, isLoading: isSinglePujaLoading } =
-    useGetSinglePujaByIdQuery(pujaId, { skip: !pujaId });
+  const { data, isLoading: isSinglePujaLoading } = useGetSinglePujaByIdQuery(
+    pujaId,
+    { skip: !pujaId },
+  );
   const [addPuja, { isLoading: isAdding }] = useAddPujaMutation();
   const [updatePuja, { isLoading: isUpdating }] = useUpdatePujaMutation();
+
+  // Existing images from server (edit mode), and images the user removed
+  const [existingImages, setExistingImages] = useState<string[]>([]);
+  const [removedImages, setRemovedImages] = useState<string[]>([]);
 
   const {
     register,
     handleSubmit,
     reset,
     setValue,
+    control,
     formState: { errors },
-  } = useForm<TFormData>();
+  } = useForm<TFormData>({
+    defaultValues: {
+      name: "",
+      category: "",
+      intent: "",
+      description: "",
+      basePrice: "",
+      discountedPrice: "",
+      targetAudience: "",
+      howThisPujaPerformed: "",
+      files: [],
+    },
+  });
 
   useEffect(() => {
     const singlePujaData = data?.data || {};
     if (modalType === "edit" && singlePujaData && pujaId) {
       setValue("name", singlePujaData?.name || "");
       setValue("category", singlePujaData?.category || "");
+      setValue("intent", singlePujaData?.intent || "");
       setValue("description", singlePujaData?.description || "");
       setValue("basePrice", singlePujaData?.basePrice?.toString() || "");
-      setValue("discountedPrice", singlePujaData?.discountedPrice?.toString() || "");
+      setValue(
+        "discountedPrice",
+        singlePujaData?.discountedPrice?.toString() || "",
+      );
       setValue("targetAudience", singlePujaData?.targetAudience || "");
-      setValue("howThisPujaPerformed", singlePujaData?.howThisPujaPerformed || "");
+      setValue(
+        "howThisPujaPerformed",
+        singlePujaData?.howThisPujaPerformed || "",
+      );
+      const imgs: string[] = singlePujaData?.images || singlePujaData?.files || [];
+      setExistingImages(imgs);
+      setRemovedImages([]);
     } else {
       reset();
+      setExistingImages([]);
+      setRemovedImages([]);
     }
   }, [modalType, data, reset, setValue, pujaId]);
 
-  const handleSubmitPuja = async (data: TFormData) => {
+  const handleExistingImageRemove = (index: number) => {
+    const removed = existingImages[index];
+    setExistingImages((prev) => prev.filter((_, i) => i !== index));
+    if (removed) setRemovedImages((prev) => [...prev, removed]);
+  };
+
+  const handleSubmitPuja = async (formData: TFormData) => {
     try {
-      const formData = new FormData();
+      const payload = new FormData();
 
-      // Basic Info
-      formData.append("name", data.name);
-      formData.append("category", data.category);
-      formData.append("description", data.description);
-
-      // Pricing
-      formData.append("basePrice", data.basePrice.toString());
-      if (data.discountedPrice) {
-        formData.append("discountedPrice", data.discountedPrice.toString());
+      payload.append("name", formData.name);
+      payload.append("category", formData.category);
+      payload.append("intent", formData.intent);
+      payload.append("description", formData.description);
+      payload.append("basePrice", formData.basePrice.toString());
+      if (formData.discountedPrice) {
+        payload.append("discountedPrice", formData.discountedPrice.toString());
       }
+      payload.append("targetAudience", formData.targetAudience);
+      // Rich text — HTML string, sanitize on the backend
+      payload.append("howThisPujaPerformed", formData.howThisPujaPerformed);
 
-      // Additional Info
-      formData.append("targetAudience", data.targetAudience);
-      formData.append("howThisPujaPerformed", data.howThisPujaPerformed);
-
-      // Multiple Images - Append all files
-      if (data.files && data.files.length > 0) {
-        Array.from(data.files).forEach((file: any) => {
-          formData.append("files", file);
+      // Append newly selected files
+      if (formData.files && formData.files.length > 0) {
+        formData.files.forEach((file) => {
+          payload.append("files", file);
         });
       }
 
-      // API Call
-      if (modalType === "add") {
-        await addPuja(formData).unwrap();
-        toast.success("Puja added successfully");
-        setIsAddOrEditPujaModalOpen(false);
-        reset();
-      } else {
-        await updatePuja({ id: pujaId, data: formData }).unwrap();
-        toast.success("Puja updated successfully");
-        setIsAddOrEditPujaModalOpen(false);
-        reset();
+      // Tell the backend which saved images to remove (adjust key to your API)
+      if (modalType === "edit" && removedImages.length > 0) {
+        payload.append("removedImages", JSON.stringify(removedImages));
       }
+
+      if (modalType === "add") {
+        await addPuja(payload).unwrap();
+        toast.success("Puja added successfully");
+      } else {
+        await updatePuja({ id: pujaId, data: payload }).unwrap();
+        toast.success("Puja updated successfully");
+      }
+
+      setIsAddOrEditPujaModalOpen(false);
+      reset();
+      setExistingImages([]);
+      setRemovedImages([]);
     } catch (error: any) {
       console.error("Error submitting puja:", error);
       toast.error(error?.data?.message || "Something went wrong");
@@ -121,6 +168,7 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
       isModalOpen={isAddOrEditPujaModalOpen}
       setIsModalOpen={setIsAddOrEditPujaModalOpen}
       heading={`${modalType === "add" ? "Add" : "Update"} Puja`}
+      width="w-[90%] sm:w-[60%] lg:w-[50%] xl:w-[50%]"
     >
       <div className="relative">
         {isSinglePujaLoading && (
@@ -134,7 +182,6 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
           className="flex flex-col gap-6 font-Nunito mt-5"
         >
           <div className="flex flex-col gap-6">
-            {/* Puja Name */}
             <TextInput
               label="Puja Name"
               placeholder="Enter puja name"
@@ -142,17 +189,20 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
               {...register("name", { required: "Puja name is required" })}
             />
 
-            {/* Category */}
             <SelectDropdown
               label="Category"
               options={pujaCategories || []}
               error={errors.category}
-              {...register("category", {
-                required: "Category is required",
-              })}
+              {...register("category", { required: "Category is required" })}
             />
 
-            {/* Description */}
+            <SelectDropdown
+              label="Intent"
+              options={INTENTS}
+              error={errors.intent}
+              {...register("intent", { required: "Intent is required" })}
+            />
+
             <Textarea
               label="Description"
               placeholder="Enter puja description"
@@ -163,7 +213,6 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
               })}
             />
 
-            {/* Pricing */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <TextInput
                 label="Base Price"
@@ -172,8 +221,8 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
                 error={errors.basePrice}
                 {...register("basePrice", {
                   required: "Base price is required",
-                  min: { value: 0, message: "Price must be greater than 0" },
-                  validate: (value) => parseFloat(value) > 0 || "Price must be greater than 0",
+                  validate: (v) =>
+                    parseFloat(v) > 0 || "Price must be greater than 0",
                 })}
               />
 
@@ -183,21 +232,15 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
                 placeholder="Enter discounted price"
                 error={errors.discountedPrice}
                 {...register("discountedPrice", {
-                  min: {
-                    value: 0,
-                    message: "Discounted price must be greater than 0",
-                  },
-                  validate: (value) => {
-                    if (value && parseFloat(value) < 0) {
+                  validate: (v) => {
+                    if (v && parseFloat(v) < 0)
                       return "Discounted price must be greater than 0";
-                    }
                     return true;
                   },
                 })}
               />
             </div>
 
-            {/* Target Audience */}
             <Textarea
               label="Target Audience"
               placeholder="Who is this puja for? (e.g., Students, Professionals, Business Owners, Families)"
@@ -208,57 +251,75 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
               })}
             />
 
-            {/* How This Puja Performed */}
-            <Textarea
-              label="How This Puja is Performed"
-              placeholder="Explain how this puja is performed, rituals involved, duration, etc."
-              rows={4}
-              error={errors.howThisPujaPerformed}
-              {...register("howThisPujaPerformed", {
+            {/* Rich Text Editor */}
+            <Controller
+              control={control}
+              name="howThisPujaPerformed"
+              rules={{
                 required: "Puja performance details are required",
-              })}
+                validate: (value) =>
+                  value?.replace(/<[^>]*>/g, "").trim().length > 0 ||
+                  "Puja performance details are required",
+              }}
+              render={({ field }) => (
+                <RichTextEditor
+                  label="How This Puja is Performed"
+                  value={field.value}
+                  onChange={field.onChange}
+                  error={errors.howThisPujaPerformed}
+                  placeholder="Explain how this puja is performed, rituals involved, duration, etc."
+                />
+              )}
             />
 
-            {/* Puja Images */}
-            <FileUploadInput
-              label="Puja Images"
-              placeholder="Upload puja images"
-              helpText="You can upload multiple images (Max 5MB each). Recommended: At least one image."
-              accept="image/*"
-              multiple
-              maxFiles={5}
-              maxSize={5}
-              error={errors.files}
-              {...register("files", {
-                required:
-                  modalType === "add"
-                    ? "At least one puja image is required"
-                    : false,
-                validate: {
-                  fileType: (files) => {
-                    if (files && files.length > 0) {
-                      const invalidFiles = Array.from(files).filter(
-                        (file: any) => !file.type.startsWith("image/"),
-                      );
-                      if (invalidFiles.length > 0) {
-                        return "Please upload only image files";
-                      }
-                    }
-                    return true;
-                  },
-                  fileSize: (files) => {
-                    if (files && files.length > 0) {
-                      const oversizedFiles = Array.from(files).filter(
-                        (file: any) => file.size > 5 * 1024 * 1024,
-                      );
-                      if (oversizedFiles.length > 0) {
-                        return "Some files exceed 5MB size limit";
-                      }
-                    }
-                    return true;
-                  },
+            {/* File upload with previews + cross (existing + new) */}
+            <Controller
+              control={control}
+              name="files"
+              rules={{
+                validate: (files) => {
+                  if (modalType === "add") {
+                    if (!files || files.length === 0)
+                      return "At least one puja image is required";
+                  }
+                  // In edit mode, ensure at least one image exists overall
+                  if (
+                    modalType === "edit" &&
+                    (!files || files.length === 0) &&
+                    existingImages.length === 0
+                  ) {
+                    return "At least one puja image is required";
+                  }
+                  if (files) {
+                    const oversized = files.find(
+                      (f) => f.size > 5 * 1024 * 1024,
+                    );
+                    if (oversized)
+                      return `"${oversized.name}" exceeds 5MB size limit`;
+                    const wrongType = files.find(
+                      (f) => !f.type.startsWith("image/"),
+                    );
+                    if (wrongType) return "Please upload only image files";
+                  }
+                  return true;
                 },
-              })}
+              }}
+              render={({ field }) => (
+                <FileUploadInput
+                  label="Puja Images"
+                  name="files"
+                  placeholder="Upload puja images"
+                  helpText="You can upload multiple images (Max 5MB each)."
+                  accept="image/*"
+                  multiple
+                  maxFiles={5}
+                  maxSize={5}
+                  value={field.value || []}
+                  onChange={field.onChange}
+                  existingImages={existingImages}
+                  onExistingImageRemove={handleExistingImageRemove}
+                />
+              )}
             />
           </div>
 
@@ -272,6 +333,8 @@ const AddOrEditPuja: React.FC<TAddOrEditPujaProps> = ({
                 setIsAddOrEditPujaModalOpen(false);
                 setModalType("add");
                 reset();
+                setExistingImages([]);
+                setRemovedImages([]);
               }}
             />
             <Button
